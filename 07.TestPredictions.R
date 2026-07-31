@@ -9,76 +9,78 @@
 library(tidyverse) # data wrangling
 library(brms) # bayesian modelling for dummies
 
-#1. Get the betas----
+#1. Get the betas & sample ----
 betas <- read.csv("Results/betas.csv")
 
 set.seed(1)
 betas.overall <- betas |> 
   mutate(group = ifelse(season %in% c("Breed", "Winter"), "Stationary", "Migration"),
          group = factor(group, levels=c("Stationary", "Migration")),
-         value = abs(value))  |> 
+         absvalue = abs(value))  |> 
   group_by(season, cov, scale) |> 
   sample_n(1000) |> 
   ungroup()
 
-#2. P1 Overall strength at landscape scale ----
+#2. P1 Niche-switching ----
 
-lm.strength <- brm(value ~ group + (1|cov) + (1|scale), data=betas.overall,
-             chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
-             warmup = 1000, iter = 5000)
+lm.additive <- brm(value ~ season + cov + scale, data=betas.overall,
+                   chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
+                   warmup = 1000, iter = 5000)
+
+lm.interaction <- brm(value ~ season*cov + scale, data=betas.overall,
+                   chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
+                   warmup = 1000, iter = 5000)
+
+# Compare models
+lm.additive <- add_criterion(lm.additive, "loo")
+lm.interaction <- add_criterion(lm.interaction, "loo")
+
+loo_compare(
+  lm.interaction,
+  lm.additive
+)
+
+#3. P2 Strength-switching ----
+
+lm.strength <- brm(absvalue ~ group + scale + (1|cov), data=betas.overall,
+                   chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
+                   warmup = 1000, iter = 5000)
 lm.strength
 
-save(lm.strength, file="Results/Predictions/P1SeasonStrength.Rdata")
+#4. P2b Migration strength comparison ----
 
-#3. P2 Variation between stationary seasons & migration seasons ----
+betas.mig <- dplyr::filter(betas.overall, group=="Migration")
 
-betas.stationary <- betas.overall |> 
-  dplyr::filter(group=="Stationary")
+lm.strength.mig <- brm(absvalue ~ season + scale + (1|cov), data=betas.mig,
+                   chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
+                   warmup = 1000, iter = 5000)
+lm.strength.mig
 
-betas.migration <- betas.overall |> 
-  dplyr::filter(group=="Migration")
 
-lm.stationary <- brm(value ~ season + (1|cov) + (1|scale), data=betas.stationary,
-                     chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
-                     warmup = 1000, iter = 5000)
-lm.stationary
+#5. P3 Scale-switching -----
 
-lm.migration <- brm(value ~ season + (1|cov) + (1|scale), data=betas.migration,
-                    chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
-                    warmup = 1000, iter = 5000)
-lm.migration
-
-save(lm.stationary, lm.migration, file="Results/Predictions/P2SeasonVariation.Rdata")
-
-#4. P3 Strength between scales -----
-
-lm.stationary.scale <- brm(value ~ scale + (1|cov) + (1|season), data=betas.stationary,
+lm.scale <- brm(absvalue ~ scale*group + (1|cov), data=betas.overall,
                            chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
                            warmup = 1000, iter = 5000)
-lm.stationary.scale
+lm.scale
 
-lm.migration.scale <- brm(value ~ scale + (1|cov) + (1|season), data=betas.migration,
-                          chains = 3, cores = 3, thin=20, control = list(adapt_delta = 0.9),
-                          warmup = 1000, iter = 5000)
-lm.migration.scale
+save(lm.additive, lm.interaction, lm.strength, lm.strength.mig, lm.scale, file=("Results/PredictionTests.RData"))
 
-save(lm.stationary.scale, lm.migration.scale, file="Results/Predictions/P3ScaleVariation.Rdata")
+#6. P3 Correlation between scales ----
 
-#5. P4 Correlation between scales ----
-
-#5a. Get data ----
+#6a. Get data ----
 betas.ci <- read.csv("Results/beta_summary.csv")
 
-#5b. Wrangle ----
+#6b. Wrangle ----
 betas.mn <- betas.ci |> 
   dplyr::select(scale, season, cov, mean) |> 
   unique() |> 
   pivot_wider(names_from=scale, values_from=mean)
 
-#5c. Visualize ----
+#6c. Visualize ----
 ggplot(betas.mn) +
   geom_abline(aes(intercept=0, slope=1), linetype="dashed") +
   geom_point(aes(x=pt, y=hr, colour=cov, pch=season), size=3)
 
-#5d. Test ----
+#6d. Test ----
 cor(betas.mn$pt, betas.mn$hr)
