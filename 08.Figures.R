@@ -117,7 +117,7 @@ pt.breed <- dat.country |>
 dat <- dat.country |> 
   dplyr::filter(Season!="WinterMig") |> 
   mutate(Season = factor(Season, levels=c("Breed", "FallMig", "Winter", "SpringMig"),
-                         labels=c("Breeding (# tags)", "Fall Migration", "Winter", "Spring Migration"))) |> 
+                         labels=c("Breeding (# tags)", "Postbreeding migration", "Nonbreeding", "Prebreeding migration"))) |> 
   arrange(PinpointID, DateTime) |> 
   dplyr::filter(Season != "Breeding (# tags)")
 
@@ -149,7 +149,8 @@ ggsave(studyarea, filename = "Figures/1_StudyArea.jpeg", height = 6, width = 6)
 dat.area.all <- read.csv("Results/KDEArea.csv") |> 
   mutate(Season = ifelse(Season %in% c("FallMig", "SpringMig"), "Migration", Season),
          Season = ifelse(Season=="Breed", "Breeding", Season),
-         Season = factor(Season, levels=c("Breeding", "Winter", "Migration")))
+         Season = factor(Season, levels=c("Breeding", "Winter", "Migration"),
+                         labels=c("Breeding", "Nonbreeding", "Migration")))
 
 plot.hist.breed <- ggplot(dat.area.all |> 
                             dplyr::filter(Season=="Breeding")) +
@@ -723,7 +724,7 @@ betas <- read.csv("Results/beta_summary.csv")
 
 betas$cov <- factor(betas$cov, levels=c("evi", "tree", "water", "crop", "alan"), labels=c("EVI", "Probability treed", "Probability water", "Probability crop", "ALAN"))
 betas$scale <- factor(betas$scale, levels=c("pt", "hr"), labels=c("Local scale", "Landscape scale"))
-betas$season <- factor(betas$season, levels=c("SpringMig", "Winter", "FallMig", "Breed"), labels=c("Spring\nmigration", "Winter", "Fall\nmigration", "Breeding"))
+betas$season <- factor(betas$season, levels=c("SpringMig", "Winter", "FallMig", "Breed"), labels=c("Prebreeding\nmigration", "Nonbreeding", "Postbreeding\nmigration", "Breeding"))
 
 plot.betas <- ggplot(betas) +
   geom_density_ridges(aes(x=value, y=season, fill=season, alpha=factor(overlap0)), show.legend = FALSE, colour="grey30") +
@@ -759,7 +760,7 @@ betas <- read.csv("Results/beta_summary.csv")
 
 betas$cov <- factor(betas$cov, levels=c("evi", "tree", "water", "crop", "alan"), labels=c("EVI", "Probability treed", "Probability water", "Probability crop", "ALAN"))
 betas$scale <- factor(betas$scale, levels=c("pt", "hr"), labels=c("Local scale", "Landscape scale"))
-betas$season <- factor(betas$season, levels=c("SpringMig", "Winter", "FallMig", "Breed"), labels=c("Spring\nmigration", "Winter", "Fall\nmigration", "Breeding"))
+betas$season <- factor(betas$season, levels=c("SpringMig", "Winter", "FallMig", "Breed"), labels=c("Prebreeding\nmigration", "Winter", "Postbreeding\nmigration", "Breeding"))
 
 betas.wide <- betas |> 
   dplyr::select(scale, season, mean, upper, lower, cov, overlap0) |> 
@@ -860,7 +861,13 @@ table(m.sum$mod)
 mig <- read.csv("Interim/MigrationData.csv") |> 
   dplyr::filter(kde==1)
 
-table(mig$PinpointID, mig$Population)
+table(mig$ID, mig$Season)
+
+#interpoint distance
+mig |> 
+  st_as_sf(coords = c("Lon", "Lat"), crs=4326) |> 
+  group_by(Season, ID) |> 
+  st_nearest_points()
 
 #EVI dat
 pt <- read.csv("Interim/Covariates_local.csv")
@@ -924,3 +931,31 @@ ggplot(dat.mig) +
         axis.line.y = element_blank())
 
 ggsave(filename="Figures/A1_Stopovers.jpeg", width=8, height=4)
+
+#7. Appendix B -----
+
+#7a. Beta CIs -----
+betas.ci <- read.csv("Results/beta_summary.csv")
+
+betas.mn <- betas.ci |> 
+  dplyr::select(season, scale, cov, mean, lower, upper) |> 
+  unique() |> 
+  mutate(season = factor(season, levels = c("Breed", "FallMig", "SpringMig", "Winter"),
+                         labels = c("Breeding", "Postbreeding Migration", "Nonbreeding", "Prebreeding Migration")),
+         scale = factor(scale, levels=c("pt", "hr"), labels = c("Local", "Landscape")),
+         cov = factor(cov, levels=c("evi", "tree", "water", "crop", "alan"),
+                      labels=c(c("EVI", "Probability treed", "Probability water", "Probability crop", "ALAN")))) |> 
+  arrange(season, scale, cov) |> 
+  mutate(mean = round(mean, 2),
+         upper = round(upper, 2),
+         lower = round(lower, 2))
+
+write.csv(betas.mn, "Results/beta_CI.csv")
+
+#8. Table 1 Sample sizes -----
+
+#8a. KDE sample sizes ----
+
+
+
+
