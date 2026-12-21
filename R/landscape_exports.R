@@ -10,19 +10,39 @@ landscape_export_plan <- function(points, scale, run.id, directory = "Interim/GE
   plan
 }
 
-landscape_task_states <- function(plan) {
-  tasks <- rgee::ee$data$getTaskList()
-  states <- setNames(rep(NA_character_, nrow(plan)), plan$description)
-  created <- setNames(rep(-Inf, nrow(plan)), plan$description)
-  for (task in tasks) {
-    description <- task$description
-    time <- if (is.null(task$creation_timestamp_ms)) 0 else task$creation_timestamp_ms
-    if (length(description) && description %in% names(states) && time > created[[description]]) {
-      states[[description]] <- task$state
-      created[[description]] <- time
-    }
+landscape_python <- function() {
+  python <- Sys.getenv("EARTHENGINE_PYTHON")
+  if (!nzchar(python) || python == "managed") {
+    # Resolve the managed interpreter in a clean R process as well.
+    rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+    code <- paste('source("R/earth_engine.R")', "require_earth_engine_python()",
+                  "cat(reticulate::py_config()$python)", sep = "\n")
+    config <- processx::run(
+      rscript, c("--vanilla", "-e", code), error_on_status = FALSE,
+      env = c("current", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep))
+    )
+    if (config$status != 0L) stop("Could not configure Earth Engine Python:\n", config$stderr)
+    python <- trimws(config$stdout)
   }
-  states
+  if (!nzchar(python) || !file.exists(python)) stop("Could not find the Earth Engine Python executable.")
+  python
+}
+
+landscape_ee_call <- function(python, action, payload) {
+  request <- tempfile("coni-ee-", fileext = ".json")
+  on.exit(unlink(request), add = TRUE)
+  jsonlite::write_json(payload, request, auto_unbox = TRUE, digits = NA)
+  result <- processx::run(python, c("R/landscape_ee.py", action, request),
+                          error_on_status = FALSE, cleanup_tree = TRUE)
+  if (result$status != 0L) stop("Earth Engine ", action, " failed:\n", result$stderr)
+  jsonlite::fromJSON(result$stdout, simplifyVector = FALSE)
+}
+
+landscape_task_states <- function(python, plan) {
+  status <- landscape_ee_call(python, "status", list(descriptions = as.list(plan$description)))
+  setNames(vapply(plan$description, function(name) {
+    if (is.null(status[[name]])) NA_character_ else status[[name]]
+  }, character(1)), plan$description)
 }
 
 landscape_drive_files <- function(prefix, plan) {
@@ -56,7 +76,7 @@ download_landscape_export <- function(file, path, batch.points) {
   if (!file.rename(temporary, path)) stop("Could not save the validated export to ", path)
 }
 
-wait_for_landscape_exports <- function(plan, points, prefix, poll.seconds = 30) {
+wait_for_landscape_exports <- function(python, plan, points, prefix, poll.seconds = 30) {
   missing.polls <- integer(nrow(plan))
   repeat {
     pending <- which(!file.exists(plan$filepath))
@@ -70,7 +90,7 @@ wait_for_landscape_exports <- function(plan, points, prefix, poll.seconds = 30) 
 
     pending <- which(!file.exists(plan$filepath))
     if (!length(pending)) break
-    states <- landscape_task_states(plan[pending, ])
+    states <- landscape_task_states(python, plan[pending, ])
     failed <- states %in% c("FAILED", "CANCELLED", "CANCEL_REQUESTED")
     if (any(failed)) {
       stop("Earth Engine exports failed or were cancelled: ", paste(names(states)[failed], collapse = ", "),

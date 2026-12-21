@@ -11,35 +11,13 @@ library(sf) # working with shps
 library(data.table) # list handling
 library(lubridate) # date manipulation
 
-# Declare Python dependencies before rgee initializes reticulate.
 source("R/earth_engine.R")
 source("R/landscape_exports.R")
-require_earth_engine_python()
-library(rgee) # connect to GEE
-
-#1. Initialize rgee----
-initialize_earth_engine()
-ee_check()
 
 #2. Settings---
 # Buffer radius in metres. Include it in the export names to identify matching inputs.
 rad <- 200
 export.scale <- paste0("hr", rad, "m")
-
-#3. Write functions----
-
-#3a. Function to add property with time in milliseconds
-add_date<-function(feature) {
-  date <- ee$Date(ee$String(feature$get("Date")))$millis()
-  feature$set(list(date_millis=date))
-}
-
-#3b. Function to buffer points
-buffer_points <- function(feature){
-  properties <- c("Date", "ID", "Radius", "Type", "date_millis", "ptID", "ptIDn", "X", "Y", "timestamp", "uniq")
-  new_geometry <- feature$geometry()$buffer(rad)
-  ee$Feature(new_geometry)$copyProperties(feature, properties)
-}
 
 #4. Import data----
 points.file <- "Interim/CONIMCP_Landscape.csv"
@@ -76,48 +54,28 @@ for (k in which(local)) {
 pending <- plan[!local, ]
 
 if (nrow(pending)) {
+  python <- landscape_python()
   googledrive::drive_auth(scopes = "https://www.googleapis.com/auth/drive.readonly")
   listing <- landscape_drive_files(prefix, pending)
-  states <- landscape_task_states(pending)
-  reusable <- states %in% c("READY", "RUNNING", "COMPLETED", "CANCEL_REQUESTED")
-  submit <- pending[!pending$file %in% listing$name & !reusable, ]
-
-  for (k in seq_len(nrow(submit))) {
-    job <- submit[k, ]
-    year.i <- job$year
-    # Reuse the buffered features when several products need the same batch.
-    if (k == 1L || year.i != submit$year[k - 1L] || job$batch != submit$batch[k - 1L]) {
-      datasf <- trackingdata |>
-        filter(year == year.i, batch == job$batch) |>
-        st_as_sf(coords = c("X", "Y"), crs = 4326)
-      data.buff <- sf_as_ee(datasf)$map(add_date)$map(buffer_points)
+  needs.drive <- pending[!pending$file %in% listing$name, ]
+  if (nrow(needs.drive)) {
+    states <- landscape_task_states(python, needs.drive)
+    reusable <- states %in% c("READY", "RUNNING", "COMPLETED", "CANCEL_REQUESTED")
+    submit <- needs.drive[!reusable, ]
+    if (nrow(submit)) {
+      batch.points <- trackingdata |>
+        semi_join(submit, by = c("year", "batch")) |>
+        select(year, batch, X, Y, ptIDn, timestamp)
+      message("Submitting ", nrow(submit), " landscape exports.")
+      submitted <- landscape_ee_call(python, "submit", list(
+        jobs = select(submit, year, batch, product, folder, description),
+        points = batch.points, radius = rad
+      ))
+      message("Submitted ", length(submitted), " landscape exports.")
     }
-
-    if (job$product == "EVIc2") {
-      image <- earth_engine_evi(year.i)$toBands()
-      scale <- 30
-    } else if (job$product == "ALAN") {
-      image <- ee$ImageCollection("NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG")$
-        filterDate(paste0(year.i, "-01-01"), paste0(year.i + 1L, "-01-01"))$
-        select("avg_rad")$toBands()
-      scale <- 500
-    } else {
-      start <- if (year.i %in% 2015:2017) "2015-06-23" else paste0(year.i - 2L, "-01-01")
-      end <- paste0(year.i + 2L, "-12-31")
-      image <- ee$ImageCollection("GOOGLE/DYNAMICWORLD/V1")$
-        filterDate(start, end)$select(list("crops", "water", "trees"))$mean()
-      scale <- 10
-    }
-
-    reduced <- image$reduceRegions(collection = data.buff, reducer = ee$Reducer$mean(), scale = scale)
-    task <- ee_table_to_drive(collection = reduced, description = job$description,
-                              folder = job$folder, fileNamePrefix = job$description,
-                              fileFormat = "CSV", timePref = FALSE)
-    task$start()
-    message("Submitted ", job$description)
   }
 
-  wait_for_landscape_exports(pending, trackingdata, prefix)
+  wait_for_landscape_exports(python, pending, trackingdata, prefix)
 }
 
 #24. Import only the files expected for this availability run----
