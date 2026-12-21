@@ -10,10 +10,12 @@ library(tidyverse) # data wrangling
 library(sf) # working with shps
 library(data.table) # list handling
 library(lubridate) # date manipulation
+
+# Declare Python dependencies before rgee initializes reticulate.
+reticulate::py_require(c("earthengine-api", "numpy"))
 library(rgee) # connect to GEE
 
 #1. Initialize rgee----
-#ee_install()
 ee_Initialize()
 ee_check()
 
