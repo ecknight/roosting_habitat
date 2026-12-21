@@ -21,8 +21,9 @@ initialize_earth_engine()
 ee_check()
 
 #2. Settings---
-#Buffer radius
-rad <- 300
+# Buffer radius in metres. Include it in the export names to identify matching inputs.
+rad <- 200
+export.scale <- paste0("hr", rad, "m")
 
 #3. Write functions----
 
@@ -97,7 +98,7 @@ for(year.i in years){
 
     #13. Export EVI task to google drive----
     task_vector <- ee_table_to_drive(collection=image.evi,
-                                    description=paste0("EVIc2_hr_",year.i,"-",j),
+                                    description=paste0("EVIc2_", export.scale, "_", year.i, "-", j),
                                     folder="MCP3",
                                     timePref=FALSE)
     task_vector$start()
@@ -115,7 +116,7 @@ for(year.i in years){
 
     #16. Export ALAN task to google drive----
     task_vector <- ee_table_to_drive(collection=image.alan,
-                                     description=paste0("ALAN_hr_",year.i,"-",j),
+                                     description=paste0("ALAN_", export.scale, "_", year.i, "-", j),
                                      folder="MCP3",
                                      timePref=FALSE)
     task_vector$start()
@@ -144,7 +145,7 @@ for(year.i in years){
 
     #23. Export DW task to google drive----
     task_vector <- ee_table_to_drive(collection=image.dw,
-                                     description=paste0("DW_hr_",year.i,"-",j),
+                                     description=paste0("DW_", export.scale, "_", year.i, "-", j),
                                      folder="MCP4",
                                      timePref=FALSE)
     task_vector$start()
@@ -169,18 +170,19 @@ files <- data.frame(file = list.files("Interim/GEE/")) |>
 
 files.evi <- files |> 
   dplyr::filter(image=="EVIc2",
-                scale=="hr") 
+                scale==export.scale)
 
 files.alan <- files |> 
   dplyr::filter(image=="ALAN", 
-                scale=="hr")
+                scale==export.scale)
 
 files.dw <- files |>
   dplyr::filter(image=="DW",
-                scale=="hr")
+                scale==export.scale)
 
 if (any(c(nrow(files.evi), nrow(files.alan), nrow(files.dw)) == 0L)) {
-  stop("Download the EVIc2, ALAN, and DW landscape exports to Interim/GEE before importing.")
+  stop("Download the EVIc2, ALAN, and DW ", export.scale,
+       " landscape exports to Interim/GEE before importing.")
 }
 
 #25. Read Dynamic World values----

@@ -434,7 +434,7 @@ pts.breed.hr <- buff.breed.hr |>
 #Buffer matching choice set points to figure out point size (can't use geom_sf because can't have 2 fill scales)
 ptsbuff.breed.hr <- pts.breed.hr |> 
   st_as_sf(coords=c("X", "Y"), crs=3857) |> 
-  st_buffer(dist=300)
+  st_buffer(dist=200)
 
 #Get background data
 box.sf <- st_polygon(list(rbind(c(center.breed.shp$X-width.breed$max*0.8,
@@ -525,7 +525,7 @@ pts.winter.hr <- buff.winter.hr |>
 #Buffer matching choice set points to figure out point size (can't use geom_sf because can't have 2 fill scales)
 ptsbuff.winter.hr <- pts.winter.hr |> 
   st_as_sf(coords=c("X", "Y"), crs=3857) |> 
-  st_buffer(dist=300)
+  st_buffer(dist=200)
 
 #Get background data
 box.sf <- st_polygon(list(rbind(c(center.winter.shp$X-width.winter$max*2,
@@ -614,7 +614,7 @@ pts.mig.hr <- buff.mig.hr |>
 #Buffer matching choice set points to figure out point size (can't use geom_sf because can't have 2 fill scales)
 ptsbuff.mig.hr <- pts.mig.hr |> 
   st_as_sf(coords=c("X", "Y"), crs=3857) |> 
-  st_buffer(dist=300)
+  st_buffer(dist=200)
 
 #Get background data
 box.sf <- st_polygon(list(rbind(c(center.mig.shp$X-width.mig$max*0.7,
@@ -695,7 +695,7 @@ avail.legend <- get_legend(plot.avail.legend)
 plot.usepts.legend <- ggplot() +
   coord_sf(crs = st_crs(3857)) +
   geom_point(data=pts.breed.hr, aes(X, Y, fill=factor(used)), pch=21, colour="black", size=4, alpha=0.7) +
-  scale_fill_manual(values=c("white", "black"), name="300 m buffer", labels=c("Available", "Used"))  +
+  scale_fill_manual(values=c("white", "black"), name="200 m buffer", labels=c("Available", "Used"))  +
   theme(legend.position="bottom",
         legend.text = element_text(size=14),
         legend.title = element_text(size=14))

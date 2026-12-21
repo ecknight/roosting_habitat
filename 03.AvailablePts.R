@@ -25,14 +25,14 @@ dat.hab <- dat.country |>
   mutate(ptID = paste0(PinpointID,"-", row)) |> 
   arrange(ptID)
 
-#2. Point level: Random points within 300 m----
+#2. Point level: Random points within 200 m----
 n.pt <- 30
 
 #make the buffer
 buff.pt <- dat.hab |> 
   st_as_sf(coords=c("Long", "Lat"), crs=4326) |> 
   st_transform(crs=3857) |> 
-  st_buffer(dist=300) |> 
+  st_buffer(dist=200) |>
   arrange(PinpointID, Season)
 
 # st_sample returns each buffer's points together, in buffer order.
