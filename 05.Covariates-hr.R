@@ -13,6 +13,7 @@ library(lubridate) # date manipulation
 
 # Declare Python dependencies before rgee initializes reticulate.
 source("R/earth_engine.R")
+source("R/landscape_exports.R")
 require_earth_engine_python()
 library(rgee) # connect to GEE
 
@@ -41,7 +42,8 @@ buffer_points <- function(feature){
 }
 
 #4. Import data----
-raw <- read.csv("Interim/CONIMCP_Landscape.csv", header = T)
+points.file <- "Interim/CONIMCP_Landscape.csv"
+raw <- read.csv(points.file)
 trackingdata <- raw |> 
   st_as_sf(coords = c('X','Y'), crs = 3857) |> 
   st_transform(crs=4326) |> 
@@ -54,136 +56,74 @@ trackingdata <- raw |>
   mutate(ptIDn = paste0(ptID, "-", row_number())) |> 
   ungroup()
   
-#Sample a few points for testing----
-#trackingdata <- trackingdata |> sample_n(1000)
+#6. Plan and resume Drive exports----
+trackingdata <- trackingdata |>
+  group_by(year) |>
+  mutate(batch = (row_number() - 1L) %/% 1000L + 1L) |>
+  ungroup()
 
-#6. Set up loop to go through each year----
-years <- unique(trackingdata$year)
+# Give this exact availability file its own export names.
+run.id <- substr(unname(tools::md5sum(points.file)), 1, 16)
+prefix <- paste0("CONI_", run.id, "_")
+plan <- landscape_export_plan(trackingdata, export.scale, run.id)
+dir.create("Interim/GEE", recursive = TRUE, showWarnings = FALSE)
 
-for(year.i in years){
-  
-  data.i <- trackingdata |> 
-    dplyr::filter(year==year.i) |> 
-    mutate(row = row_number(),
-           n = ceiling(row/1000))
-  
-  loops <- max(data.i$n)
-  
-  for(j in seq_len(loops)){
-    
-    start_time <- Sys.time()
-    
-    data.j <- data.i |> 
-      dplyr::filter(n==j)
-    
-    #7. Create sf object----
-    datasf <- st_as_sf(data.j, coords = c('X','Y'), crs = 4326)
+local <- file.exists(plan$filepath)
+for (k in which(local)) {
+  batch.points <- filter(trackingdata, year == plan$year[k], batch == plan$batch[k])
+  validate_landscape_export(plan$filepath[k], batch.points)
+}
+pending <- plan[!local, ]
 
-    #8. Send data to GEE----
-    data <- sf_as_ee(datasf)
-    
-    #9. Transform day into milliseconds----
-    data <-data$map(add_date)
-    
-    #10. Buffer points----
-    data.buff <- data$map(buffer_points)
+if (nrow(pending)) {
+  googledrive::drive_auth(scopes = "https://www.googleapis.com/auth/drive.readonly")
+  listing <- landscape_drive_files(prefix, pending)
+  states <- landscape_task_states(pending)
+  reusable <- states %in% c("READY", "RUNNING", "COMPLETED", "CANCEL_REQUESTED")
+  submit <- pending[!pending$file %in% listing$name & !reusable, ]
 
-    #11. Load EVI image collection----
-    image <- earth_engine_evi(year.i)$toBands()
-
-    #12. Extract buffer mean EVI values----
-    image.evi <- image$reduceRegions(collection=data.buff,
-                                         reducer=ee$Reducer$mean(),
-                                         scale=30)
-
-    #13. Export EVI task to google drive----
-    task_vector <- ee_table_to_drive(collection=image.evi,
-                                    description=paste0("EVIc2_", export.scale, "_", year.i, "-", j),
-                                    folder="MCP3",
-                                    timePref=FALSE)
-    task_vector$start()
-#    ee_monitoring(task_vector) # optional
-
-    #14. Load ALAN image collection----
-    start<-paste0(year.i, "-01-01")
-    end<-paste0(year.i,"-12-31")
-    alancoll<-ee$ImageCollection('NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG')$filterDate(start,end)$select("avg_rad")$toBands()
-
-    #15. Extract buffer mean ALAN values----
-    image.alan <- alancoll$reduceRegions(collection=data.buff,
-                                     reducer=ee$Reducer$mean(),
-                                     scale=500)
-
-    #16. Export ALAN task to google drive----
-    task_vector <- ee_table_to_drive(collection=image.alan,
-                                     description=paste0("ALAN_", export.scale, "_", year.i, "-", j),
-                                     folder="MCP3",
-                                     timePref=FALSE)
-    task_vector$start()
-    #    ee_monitoring(task_vector) # optional
-
-    #20. Load Dynamic World images----
-    if(year.i %in% c(2015:2017)){
-      start<-paste0("2015-06-23")
+  for (k in seq_len(nrow(submit))) {
+    job <- submit[k, ]
+    year.i <- job$year
+    # Reuse the buffered features when several products need the same batch.
+    if (k == 1L || year.i != submit$year[k - 1L] || job$batch != submit$batch[k - 1L]) {
+      datasf <- trackingdata |>
+        filter(year == year.i, batch == job$batch) |>
+        st_as_sf(coords = c("X", "Y"), crs = 4326)
+      data.buff <- sf_as_ee(datasf)$map(add_date)$map(buffer_points)
     }
-    else{
-      start<-paste0(year.i-2,"-01-01")
+
+    if (job$product == "EVIc2") {
+      image <- earth_engine_evi(year.i)$toBands()
+      scale <- 30
+    } else if (job$product == "ALAN") {
+      image <- ee$ImageCollection("NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG")$
+        filterDate(paste0(year.i, "-01-01"), paste0(year.i + 1L, "-01-01"))$
+        select("avg_rad")$toBands()
+      scale <- 500
+    } else {
+      start <- if (year.i %in% 2015:2017) "2015-06-23" else paste0(year.i - 2L, "-01-01")
+      end <- paste0(year.i + 2L, "-12-31")
+      image <- ee$ImageCollection("GOOGLE/DYNAMICWORLD/V1")$
+        filterDate(start, end)$select(list("crops", "water", "trees"))$mean()
+      scale <- 10
     }
-    end<-paste0(year.i+2,"-12-31")
-    lc <- ee$ImageCollection('GOOGLE/DYNAMICWORLD/V1')$filterDate(start,end)
 
-    #21. Select bands of interest and stack----
-    crop <- lc$select("crops")$mean()
-    water <- lc$select("water")$mean()
-    tree <- lc$select("trees")$mean()
-    dw <- crop$addBands(water)$addBands(tree)
-
-    #22. Extract DW meanpoint values----
-    image.dw <- dw$reduceRegions(collection=data.buff,
-                                   reducer=ee$Reducer$mean(),
-                                   scale=10)
-
-    #23. Export DW task to google drive----
-    task_vector <- ee_table_to_drive(collection=image.dw,
-                                     description=paste0("DW_", export.scale, "_", year.i, "-", j),
-                                     folder="MCP4",
-                                     timePref=FALSE)
-    task_vector$start()
-    #ee_monitoring(task_vector, max_attempts=100) # optional
-
-    end_time <- Sys.time()
-    
-    print(paste0("Finished loop ", j, " of ", loops, " for year ", year.i, " in ", end_time - start_time, " seconds"))
-    
+    reduced <- image$reduceRegions(collection = data.buff, reducer = ee$Reducer$mean(), scale = scale)
+    task <- ee_table_to_drive(collection = reduced, description = job$description,
+                              folder = job$folder, fileNamePrefix = job$description,
+                              fileFormat = "CSV", timePref = FALSE)
+    task$start()
+    message("Submitted ", job$description)
   }
 
+  wait_for_landscape_exports(pending, trackingdata, prefix)
 }
 
-#24. Get list of GEE output files----
-
-#NEED TO DOWNLOAD GEE RESULTS AND PUT THEM IN WORKING DIRECTORY HERE####
-#Couldn't get ee_drive_to_local to work - Error in if (nrow(files_gd) > 0) { : argument is of length zero
-files <- data.frame(file = list.files("Interim/GEE/")) |> 
-  separate(file, into=c("image", "scale", "year", "loop", "filename"), remove=FALSE) |>
-  dplyr::select(file, image, scale) |> 
-  mutate(filepath = paste0("Interim/GEE/", file))
-
-files.evi <- files |> 
-  dplyr::filter(image=="EVIc2",
-                scale==export.scale)
-
-files.alan <- files |> 
-  dplyr::filter(image=="ALAN", 
-                scale==export.scale)
-
-files.dw <- files |>
-  dplyr::filter(image=="DW",
-                scale==export.scale)
-
-if (any(c(nrow(files.evi), nrow(files.alan), nrow(files.dw)) == 0L)) {
-  stop("Download the EVIc2, ALAN, and DW ", export.scale,
-       " landscape exports to Interim/GEE before importing.")
-}
+#24. Import only the files expected for this availability run----
+files.evi <- filter(plan, product == "EVIc2")
+files.alan <- filter(plan, product == "ALAN")
+files.dw <- filter(plan, product == "DW")
 
 #25. Read Dynamic World values----
 data.dw <- readr::read_csv(files.dw$filepath, col_types = readr::cols(timestamp = readr::col_character()),

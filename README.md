@@ -1,6 +1,12 @@
 # roosting_habitat
 Common nighthawk roosting habitat selection across the annual cycle
 
+Run `05.Covariates-hr.R` from the repository root to submit landscape exports,
+wait for them, download the CSVs into `Interim/GEE/`, and import them. The
+download step uses read-only Google Drive access and may prompt for sign-in.
+Use the same Google account as Earth Engine. Rerunning with the same
+`Interim/CONIMCP_Landscape.csv` reuses matching exports and validated downloads.
+
 After regenerating the local and landscape covariate CSVs, run
 `06.DiscreteChoice.R` and then `07.TestPredictions.R` from the repository root.
 The selection models use JAGS and the R packages `rjags` and `coda`.
