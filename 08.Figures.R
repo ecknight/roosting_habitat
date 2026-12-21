@@ -15,6 +15,7 @@ library(gtable) # legend grobs
 library(gridExtra) # panelled plots
 library(grid) # get text grobs
 library(ggsn) # map legends
+library(patchwork)
 
 # Preamble - set themes
 my.theme <- theme_classic() +
@@ -165,7 +166,7 @@ plot.hist.breed <- ggplot(dat.area.all |>
 plot.hist.breed
 
 plot.hist.winter <- ggplot(dat.area.all |> 
-                            dplyr::filter(Season=="Winter")) +
+                            dplyr::filter(Season=="Nonbreeding")) +
   geom_histogram(aes(x=est.km), bins=10) +
   ylab("Wintering") +
   my.theme +
@@ -955,7 +956,152 @@ write.csv(betas.mn, "Results/beta_CI.csv")
 #8. Table 1 Sample sizes -----
 
 #8a. KDE sample sizes ----
+dat.kde <- read.csv("Interim/KDEData.csv") |> 
+  separate(tag.local.identifier, into=c("id", "season", "hr"), remove=FALSE) |> 
+  group_by(id, season, hr) |> 
+  summarize(points = n()) |> 
+  group_by(id, season) |> 
+  mutate(hrs = n()) |> 
+  group_by(season) |> 
+  summarize(kde_hrs = sum(hrs),
+            kde_pts = mean(points),
+            kde_birds = length(unique(id))) |> 
+  unique() 
 
+#8b. Selection sample sizes ----
+dat.sel <- read.csv("Interim/Covariates_local.csv") |> 
+  dplyr::filter(used==1) |> 
+  group_by(PinpointID, Season) |> 
+  summarize(points= n()) |> 
+  group_by(Season) |> 
+  summarize(sel_birds = n(),
+            sel_pts = mean(points)) |> 
+  ungroup() |> 
+  rename(season = Season)
 
+#8c. Put together ----
+n <- full_join(dat.kde, dat.sel)
 
+#9. Theoretical figures -----
 
+season_cols <- c(
+  "Breeding" = "gold1",
+  "Post-breeding\nmigration" = "coral2",
+  "Nonbreeding" = "chartreuse3",
+  "Pre-breeding\nmigration" = "steelblue3"
+)
+
+#9a. Example data ----
+season_levels <- c(
+  "Breeding",
+  "Post-breeding\nmigration",
+  "Nonbreeding",
+  "Pre-breeding\nmigration"
+)
+
+# Panel A: niche-switching
+niche_dat <- data.frame(
+  season = factor(rep(season_levels, 3), levels = season_levels),
+  attribute = rep(c("Attribute 1", "Attribute 2", "Attribute 3"), each = 4),
+  beta = c(
+    1.00, -0.45, 0.58, -0.92,   # Attribute 1
+    -0.32,  0.90, -0.30, 1.12,   # Attribute 2
+    0.18, -1.05, 0.88, -0.34    # Attribute 3
+  )
+)
+
+# Panel B: strength-switching
+strength_dat <- data.frame(
+  season = factor(season_levels, levels = season_levels),
+  strength = c(1.07, 0.40, 1.00, 0.18)
+)
+
+# Panel C: scale-switching
+scale_dat <- data.frame(
+  season = factor(rep(season_levels, 2), levels = season_levels),
+  scale = rep(c("Local scale", "Landscape scale"), each = 4),
+  strength = c(
+    1.00, 0.36, 0.90, 0.24,   # local
+    0.30, 0.80, 0.25, 0.80    # landscape
+  )
+)
+
+#9b. Plot Niche-switching
+
+p1 <- ggplot(niche_dat) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.5) +
+  geom_line(aes(x = season, y = beta, group = attribute,
+                  colour = attribute), linewidth = 1) +
+  geom_point(pch=21, size=4, aes(x = season, y = beta, fill=season, colour=attribute),
+             show.legend = FALSE) +
+  scale_colour_manual(values = c(
+    "Attribute 1" = "grey10",
+    "Attribute 2" = "grey45",
+    "Attribute 3" = "grey75"
+  ),
+  name="") +
+  scale_fill_manual(values = season_cols) +
+  scale_y_continuous(
+    limits = c(-1.5, 1.5),
+    breaks = seq(-1.5, 1.5, by = 0.5)
+  ) +
+  labs(
+    x = NULL,
+    y = "Relative selection coefficient (β)"
+  ) +
+  my.theme +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 10)
+  )
+p1 
+
+ggsave("Figures/Theoretical_NicheSwitching.jpeg", width=6, height = 6)
+
+#9c. Plot strength switching ----
+
+p2 <- ggplot(strength_dat, aes(x = season, y = strength, fill = season)) +
+  geom_col(width = 0.55, show.legend = FALSE, colour="black") +
+  scale_fill_manual(values = season_cols) +
+  scale_y_continuous(
+    limits = c(0, 1.2),
+    breaks = seq(0, 1.2, by = 0.2)
+  ) +
+  labs(
+    x = NULL,
+    y = "Selection strength (|β|)"
+  ) +
+  my.theme
+p2
+
+ggsave("Figures/Theoretical_StrengthSwitching.jpeg", width=6, height = 5)
+
+#9d. Plot scale switching ----
+
+p3 <- ggplot(scale_dat, aes(x = season, y = strength, group = scale,
+                            linetype = scale)) +
+  geom_line(linewidth = 1, colour = "#14213D") +
+  geom_point(pch=21, size=4, aes(x = season, y = strength, fill=season),
+             show.legend = FALSE) +
+  scale_linetype_manual(values = c(
+    "Local scale" = "solid",
+    "Landscape scale" = "dashed"
+  ),
+  name = "") +
+  scale_y_continuous(
+    limits = c(0, 1.2),
+    breaks = seq(0, 1.2, by = 0.2)
+  ) +
+  scale_fill_manual(values = season_cols) +
+  labs(
+    x = NULL,
+    y = "Selection strength (|β|)"
+  ) +
+  my.theme +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 10)
+  )
+p3
+
+ggsave("Figures/Theoretical_ScaleSwitching.jpeg", width=6, height = 6)
