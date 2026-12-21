@@ -56,18 +56,21 @@ whemi <- map_data("world", region=c("Canada",
 #1. Read in data----
 load("Data/CONI_CleanData.Rdata")
   
-#2. Calculate sun times----
-dat.sun <- getSunlightTimes(data=dat|> 
-                               rename(lat = Lat, lon = Long, date=Date) |> 
-                               dplyr::select(date, lat, lon)) |> 
-  dplyr::select(sunrise, sunset) |> 
-  cbind(dat) |> 
-  mutate(sun = ifelse(DateTime > sunrise & DateTime < sunset, 1, 0),
-         tssr = as.numeric(difftime(DateTime, sunrise, units="hours")),
-         tsss = as.numeric(difftime(DateTime, sunset, units="hours")),
-         tssr = ifelse(tssr < -12, tsss+24, tssr),
-         tssr = ifelse(tssr > 12, tssr-24, tssr),
-         tsss = ifelse(tsss < -12, tsss+24, tsss))
+#2. Classify fixes by daylight on their local solar date----
+in_daylight <- function(timestamp, latitude, longitude) {
+  # Local mean solar time shifts by four minutes per degree of longitude.
+  solar.date <- as.Date(timestamp + longitude * 4 * 60, tz = "UTC")
+  # suncalc uses the session time zone when choosing the solar cycle.
+  sun.times <- withr::with_timezone("UTC", getSunlightTimes(
+    data = data.frame(date = solar.date, lat = latitude, lon = longitude),
+    keep = c("sunrise", "sunset"),
+    tz = "UTC"
+  ))
+  as.integer(timestamp > sun.times$sunrise & timestamp < sun.times$sunset)
+}
+
+dat.sun <- dat |>
+  mutate(sun = in_daylight(DateTime, Lat, Long))
 
 #3. Calculate NSD----
 traj <- as.ltraj(xy=dat.sun[,c("Long", "Lat")],
@@ -245,7 +248,8 @@ dat.all <- rbind(dat.wint2, dat.wintmig, dat.breed, dat.fall, dat.spring) |>
 table(dat.all$Season, dat.all$PinpointID)
 
 #13. Add archival pinpoint tag data & classify behaviour
-dat.behave <- rbind(dat.all, dat.2217) |> 
+dat.behave <- rbind(dat.all,
+                   dat.2217 |> mutate(sun = in_daylight(DateTime, Lat, Long))) |>
   mutate(behaviour = ifelse(sun==1 | Type=="Band", "roost", "other"))
 
 #14. Assign country to each point & remove points over the gulf----

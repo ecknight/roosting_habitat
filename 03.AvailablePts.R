@@ -35,8 +35,8 @@ buff.pt <- dat.hab |>
   st_buffer(dist=300) |> 
   arrange(PinpointID, Season)
 
-IDs.pt <- data.frame(ptID = rep(buff.pt$ptID, n.pt)) |> 
-  arrange(ptID)
+# st_sample returns each buffer's points together, in buffer order.
+IDs.pt <- data.frame(ptID = rep(buff.pt$ptID, each = n.pt))
 
 #pick the available points
 set.seed(1234)
@@ -103,8 +103,7 @@ buff.hr.migration <- dat.hab |>
 
 buff.hr <- rbind(buff.hr.breed, buff.hr.winter, buff.hr.migration)
 
-IDs.hr <- data.frame(ptID = rep(buff.hr$ptID, n.hr)) |> 
-  arrange(ptID)
+IDs.hr <- data.frame(ptID = rep(buff.hr$ptID, each = n.hr))
 
 #pick the available points
 set.seed(1234)
@@ -136,3 +135,8 @@ dat.hr.sf <- dat.hr |>
 #save
 write.csv(dat.hr, "Interim/CONIMCP_Landscape.csv", row.names = FALSE)
 write_sf(dat.hr.sf, "Shapefiles/CONIMCP_Landscape.shp", append=FALSE)
+
+# Save roost metadata with the same choice-set IDs as both point files.
+roost.metadata <- dat.hab |>
+  dplyr::select(ptID, timestamp = DateTime, PinpointID, Sex, Season, Winter)
+saveRDS(roost.metadata, "Interim/CONIMCP_RoostMetadata.rds")

@@ -764,11 +764,11 @@ betas$scale <- factor(betas$scale, levels=c("pt", "hr"), labels=c("Local scale",
 betas$season <- factor(betas$season, levels=c("SpringMig", "Winter", "FallMig", "Breed"), labels=c("Prebreeding\nmigration", "Winter", "Postbreeding\nmigration", "Breeding"))
 
 betas.wide <- betas |> 
-  dplyr::select(scale, season, mean, upper, lower, cov, overlap0) |> 
+  dplyr::select(scale, season, mean, upper, lower, cov) |>
   unique() |> 
   mutate(upper = round(upper, 2),
-         lower = round(lower, 2))
-  pivot_wider(values_from=c(mean, lower, upper), names_from=scale) |> 
+         lower = round(lower, 2)) |>
+  pivot_wider(id_cols = c(season, cov), values_from=c(mean, lower, upper), names_from=scale) |>
   mutate(signdiff = case_when(`mean_Local scale` > 0 & `mean_Landscape scale` < 0 ~ 1,
                               `mean_Local scale` < 0 & `mean_Landscape scale` > 0 ~ 1,
                               !is.na(`mean_Local scale`) ~ 0))
@@ -793,7 +793,7 @@ ggplot(betas.wide) +
 
 ggsave(filename="Figures/4_ScaleCorrelation.jpeg", width=6, height=4)
 
-cor(betas.wide$`Local scale`, betas.wide$`Landscape scale`)
+cor(betas.wide$`mean_Local scale`, betas.wide$`mean_Landscape scale`)
 
 #5. Summary statistics----
 load("Interim/CONIMCP_Habitat.Rdata")
@@ -942,7 +942,7 @@ betas.mn <- betas.ci |>
   dplyr::select(season, scale, cov, mean, lower, upper) |> 
   unique() |> 
   mutate(season = factor(season, levels = c("Breed", "FallMig", "SpringMig", "Winter"),
-                         labels = c("Breeding", "Postbreeding Migration", "Nonbreeding", "Prebreeding Migration")),
+                         labels = c("Breeding", "Postbreeding Migration", "Prebreeding Migration", "Nonbreeding")),
          scale = factor(scale, levels=c("pt", "hr"), labels = c("Local", "Landscape")),
          cov = factor(cov, levels=c("evi", "tree", "water", "crop", "alan"),
                       labels=c(c("EVI", "Probability treed", "Probability water", "Probability crop", "ALAN")))) |> 

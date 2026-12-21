@@ -227,30 +227,22 @@ data.n <- table(data.all$ptID) |>
   dplyr::filter(Freq > 1) |> 
   left_join(data.all)
 
-#26. Read in tracking data for season info----
-load("Interim/CONIMCP_Habitat.Rdata")
-dat.hab <- dat.country |> 
-  dplyr::filter(Type != "Band") |> 
-  group_by(PinpointID) |> 
-  mutate(row=row_number()) |> 
-  ungroup() |> 
-  mutate(ptID = paste0(PinpointID,"-", row)) |> 
-  arrange(ptID) |> 
-  dplyr::select(ptID, Sex, Year, Season, Winter)
+#26. Read roost metadata from the available-point step----
+roost.metadata <- readRDS("Interim/CONIMCP_RoostMetadata.rds")
 
-#27. Put everything together, filter out winter migration points----
+#27. Attach metadata to alternatives with complete covariates----
 data.covs <- data.all |> 
-  left_join(dat.hab) |> 
-  separate(ptID, into=c("PinpointID", "n"), remove=FALSE) |> 
   rename(evi = EVI,
          alan = ALAN,
          hmi = HMI) |> 
-dplyr::select(PinpointID, Sex, ptID, Radius, Type, timestamp, Season, Winter, X, Y, evidatediff, alandatediff, evi, alan, hmi, tree, crop, water) |> 
   dplyr::filter(!is.na(tree),
                 !is.na(evi),
                 !is.na(alan),
-                !is.na(hmi),
-                !Season=="WinterMig")
+                !is.na(hmi)) |>
+  mutate(timestamp = ymd_hms(timestamp)) |>
+  inner_join(roost.metadata, by = c("ptID", "timestamp"),
+             relationship = "many-to-one", unmatched = c("error", "drop")) |>
+  dplyr::select(PinpointID, Sex, ptID, Radius, Type, timestamp, Season, Winter, X, Y, evidatediff, alandatediff, evi, alan, hmi, tree, crop, water)
 
 #28. Take out points with less than n available points with covs or without a used point----
 n <- 20
