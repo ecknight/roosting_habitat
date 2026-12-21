@@ -141,17 +141,6 @@ for(i in 1:length(years)){
       dplyr::select(-timestamp) |> 
       right_join(data.j)
     
-    #17. Load human modification image----
-    hmi <- ee$ImageCollection('CSP/HM/GlobalHumanModification')
-    
-    #18. Extract human modification point values----
-    data.hmi <- ee_extract(
-      x = hmi,
-      y = datasf,
-      scale = 1000,
-      sf = FALSE
-    )
-    
     #19. Load Dynamic World images----
     if(year.i %in% c(2015:2017)){
       start<-paste0("2015-06-23")
@@ -188,8 +177,7 @@ for(i in 1:length(years)){
     )
 
     #22. Put all data sources together----
-    data.cov <- full_join(data.evi.p, data.alan.p) |> 
-      full_join(data.hmi) |> 
+    data.cov <- full_join(data.evi.p, data.alan.p) |>
       full_join(data.tree.dw) |>
       full_join(data.crop.dw) |>
       full_join(data.water.dw)
@@ -212,8 +200,7 @@ data.all <- rbindlist(data.out, fill=TRUE) |>
   mutate(doy = yday(ymd_hms(timestamp))) |> 
   right_join(trackingdata) |> 
   unique() |> 
-  rename(HMI = X2016_gHM,
-         tree = trees,
+  rename(tree = trees,
          crop = crops)
 
 write.csv(data.all, "Interim/Covariates_local_raw.csv", row.names = FALSE)
@@ -233,16 +220,14 @@ roost.metadata <- readRDS("Interim/CONIMCP_RoostMetadata.rds")
 #27. Attach metadata to alternatives with complete covariates----
 data.covs <- data.all |> 
   rename(evi = EVI,
-         alan = ALAN,
-         hmi = HMI) |> 
+         alan = ALAN) |>
   dplyr::filter(!is.na(tree),
                 !is.na(evi),
-                !is.na(alan),
-                !is.na(hmi)) |>
+                !is.na(alan)) |>
   mutate(timestamp = ymd_hms(timestamp)) |>
   inner_join(roost.metadata, by = c("ptID", "timestamp"),
              relationship = "many-to-one", unmatched = c("error", "drop")) |>
-  dplyr::select(PinpointID, Sex, ptID, Radius, Type, timestamp, Season, Winter, X, Y, evidatediff, alandatediff, evi, alan, hmi, tree, crop, water)
+  dplyr::select(PinpointID, Sex, ptID, Radius, Type, timestamp, Season, Winter, X, Y, evidatediff, alandatediff, evi, alan, tree, crop, water)
 
 #28. Take out points with less than n available points with covs or without a used point----
 n <- 20

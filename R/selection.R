@@ -34,7 +34,7 @@ model {
 read_selection_data <- function() {
   read_scale <- function(path, scale) {
     data <- read.csv(path) |>
-      dplyr::select(PinpointID, ptID, Season, used, hmi, dplyr::all_of(selection.covs))
+      dplyr::select(PinpointID, ptID, Season, used, dplyr::all_of(selection.covs))
     data$scale <- scale
     data
   }

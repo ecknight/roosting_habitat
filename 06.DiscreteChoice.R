@@ -46,18 +46,7 @@ ggplot(dat, aes(x=alan, y=used, colour=scale)) +
   facet_wrap(~Season, scales="free")
 #use - consider polynomial
 
-#3d. Human modification ----
-ggplot(dat, aes(x=hmi, fill=scale)) +
-  geom_histogram() + 
-  facet_wrap(~Season, scales="free")
-
-ggplot(dat, aes(x=hmi, y=used, colour=scale)) + 
-  geom_jitter(size=0.5) +
-  geom_smooth(method="lm") +
-  facet_wrap(~Season, scales="free")
-#use - no polynomial
-
-#3e. Crop probability ----
+#3d. Crop probability ----
 ggplot(dat, aes(x=crop, fill=scale)) +
   geom_histogram() + 
   facet_wrap(~Season, scales="free")
@@ -68,7 +57,7 @@ ggplot(dat, aes(x=crop, y=used, colour=scale)) +
   facet_wrap(~Season, scales="free")
 #use - no polynomial
 
-#3f. Water probability -----
+#3e. Water probability -----
 ggplot(dat, aes(x=log(water), fill=scale)) +
   geom_histogram() + 
   facet_wrap(~Season, scales="free")
@@ -84,7 +73,7 @@ corr.out <- list()
 for (scale in selection.scales) {
   for (season in selection.seasons) {
     covs <- dat |> filter(.data$scale == .env$scale, Season == season) |>
-      select(all_of(selection.covs), hmi)
+      select(all_of(selection.covs))
     group <- paste(scale, season)
     vif.out[[group]] <- data.frame(usdm::vif(covs), scale = scale, Season = season)
     corr.out[[group]] <- data.frame(cor(covs), scale = scale, Season = season)

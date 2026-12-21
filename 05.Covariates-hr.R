@@ -132,21 +132,6 @@ for(i in 1:length(years)){
     task_vector$start()
     #    ee_monitoring(task_vector) # optional
 
-    #17. Load human modification image----
-    hmi <- ee$ImageCollection('CSP/HM/GlobalHumanModification')$toBands()
-
-    #18. Extract human modification point values----
-    image.hmi <- hmi$reduceRegions(collection=data.buff,
-                                         reducer=ee$Reducer$mean(),
-                                         scale=1000)
-
-    #19. Export ALAN task to google drive----
-    task_vector <- ee_table_to_drive(collection=image.hmi,
-                                     description=paste0("HMI_hr_",year.i,"-",j),
-                                     folder="MCP3",
-                                     timePref=FALSE)
-    task_vector$start()
-
     #20. Load Dynamic World images----
     if(year.i %in% c(2015:2017)){
       start<-paste0("2015-06-23")
@@ -201,22 +186,11 @@ files.alan <- files |>
   dplyr::filter(image=="ALAN", 
                 scale=="hr")
 
-files.hmi <- files |> 
-  dplyr::filter(image=="HMI", 
-                scale=="hr")
-
 files.dw <- files |>
   dplyr::filter(image=="DW",
                 scale=="hr")
 
-#25. Read in ones that don't require date matching----
-data.hmi <- readr::read_csv(files.hmi$filepath, show_col_types = FALSE) |> 
-  dplyr::select(-'system:index', -'.geo', -'date_millis', -Date) |> 
-  group_by(ptID) |> 
-  mutate(ptIDn = paste0(ptID,"-",row_number())) |> 
-  ungroup() |> 
-  rename(hmi = mean)
-
+#25. Read Dynamic World values----
 data.dw <- readr::read_csv(files.dw$filepath, show_col_types = FALSE) |>
   dplyr::select(-'system:index', -'.geo', -'date_millis', -Date) |>
   group_by(ptID) |>
@@ -273,8 +247,8 @@ for(i in 1:nrow(files.alan)){
 #28. Put all data sources together----
 data.join <- data.evi |> 
   mutate(timestamp = ymd_hms(timestamp)) |> 
-  full_join(data.hmi) |> 
-  full_join(data.dw) |> 
+  full_join(data.dw |>
+              mutate(timestamp = ymd_hms(timestamp))) |>
   full_join(data.alan |> 
               mutate(timestamp = ymd_hms(timestamp)) |> 
               dplyr::select(-date)) |> 
@@ -290,11 +264,10 @@ roost.metadata <- readRDS("Interim/CONIMCP_RoostMetadata.rds")
 data.covs <- data.join |> 
   dplyr::filter(!is.na(tree),
                 !is.na(evi),
-                !is.na(alan),
-                !is.na(hmi)) |>
+                !is.na(alan)) |>
   inner_join(roost.metadata, by = c("ptID", "timestamp"),
              relationship = "many-to-one", unmatched = c("error", "drop")) |>
-  dplyr::select(PinpointID, Sex, ptID, Radius, Type, timestamp, Season, Winter, X, Y, evidatediff, alandatediff, evi, alan, hmi, tree, crop, water)
+  dplyr::select(PinpointID, Sex, ptID, Radius, Type, timestamp, Season, Winter, X, Y, evidatediff, alandatediff, evi, alan, tree, crop, water)
 
 #31. Take out points with less than n available points with covs or without a used point----
 n <- 20
