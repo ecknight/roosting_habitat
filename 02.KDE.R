@@ -117,7 +117,7 @@ m.area <- data.frame()
 for (i in 1:length(ids)) {
   m.guess <- ctmm.guess(datt[[ids[i]]], interactive = FALSE)
   m.fits <- ctmm.select(datt[[ids[i]]], m.guess, verbose = TRUE, cores = 2)
-  m.sum <- data.frame(dAIC = summary(m.fits)[, 1], ) |>
+  m.sum <- data.frame(dAIC = summary(m.fits)[, 1]) |>
     mutate(mod = row.names(data.frame(summary(m.fits))), ID = ids[i]) |>
     rbind(m.sum)
   m.use <- ctmm.fit(datt[[ids[i]]], m.fits[[1]])

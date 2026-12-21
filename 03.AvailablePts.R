@@ -75,7 +75,7 @@ area <- read.csv("Interim/KDEAreaMean.csv") |>
   rename(Season = Season2) |> 
   mutate(radius = round(radius.mean)) |> 
   dplyr::select(Season, radius)
-area #use 1, 5, 50
+area #use 1, 4, 50
 
 n.hr <- 30
 
@@ -84,7 +84,7 @@ buff.hr.breed <- dat.hab |>
   dplyr::filter(Season=="Breed") |> 
   st_as_sf(coords=c("Long", "Lat"), crs=4326) |> 
   st_transform(crs=3857) |> 
-  st_buffer(dist=5000) |> 
+  st_buffer(dist=4000) |>
   arrange(PinpointID)
 
 buff.hr.winter <- dat.hab |> 

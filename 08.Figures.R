@@ -419,7 +419,7 @@ pt.breed <- dat.kde |>
 #Buffer points
 buff.breed.hr <- pt.breed |> 
   st_as_sf(coords=c("X", "Y"), crs=3857) |> 
-  st_buffer(dist=5000)
+  st_buffer(dist=4000)
 
 #Select matching choice set points
 pts.breed.hr <- buff.breed.hr |> 
