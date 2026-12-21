@@ -144,7 +144,7 @@ for(year.i in years){
     
   }
   
-  data.out[[i]] <- rbindlist(data.year, fill=TRUE)
+  data.out[[as.character(year.i)]] <- rbindlist(data.year, fill = TRUE)
   
 }
 

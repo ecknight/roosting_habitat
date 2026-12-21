@@ -186,18 +186,15 @@ if (any(c(nrow(files.evi), nrow(files.alan), nrow(files.dw)) == 0L)) {
 }
 
 #25. Read Dynamic World values----
-data.dw <- readr::read_csv(files.dw$filepath, show_col_types = FALSE) |>
-  dplyr::select(-'system:index', -'.geo', -'date_millis', -Date) |>
-  group_by(ptID) |>
-  mutate(ptIDn = paste0(ptID,"-",row_number())) |>
-  ungroup() |>
-  rename(tree = trees, crop = crops)
+data.dw <- readr::read_csv(files.dw$filepath, col_types = readr::cols(timestamp = readr::col_character()),
+                          show_col_types = FALSE) |>
+  dplyr::select(ptIDn, timestamp, tree = trees, crop = crops, water) |>
+  mutate(timestamp = ymd_hms(timestamp, truncated = 3))
 
 #26. Import EVI data, pivot, remove nas, and filter to closest temporal match, randomly pick one if two closest dates----
 data.evi <- data.frame()
-for(i in 1:nrow(files.evi)){
+for(i in seq_len(nrow(files.evi))){
   data.file <- read.csv(files.evi$filepath[i], check.names = FALSE) |>
-    dplyr::select(-'system:index', -'.geo', -'date_millis', -Date) |>
     pivot_longer(cols=matches("^\\d{4}-?\\d{2}-?\\d{2}_EVI$"),
                  names_to="eviimagedate",
                  values_to="evi") |> 
@@ -210,7 +207,8 @@ for(i in 1:nrow(files.evi)){
     dplyr::filter(evidatediff == evimindiff) |>
     sample_n(1) |> 
     ungroup() |> 
-    unique()
+    dplyr::select(ptIDn, timestamp, evi, evidatediff) |>
+    mutate(timestamp = ymd_hms(timestamp, truncated = 3))
   
   data.evi <- rbind(data.evi, data.file)
   
@@ -218,14 +216,13 @@ for(i in 1:nrow(files.evi)){
 
 #27. Import ALAN data, pivot, remove nas, and filter to closest temporal match, randomly pick one if two closest dates----
 data.alan <- data.frame()
-for(i in 1:nrow(files.alan)){
-  data.file <- read.csv(files.alan$filepath[i]) |> 
-    dplyr::select(-'system.index', -'.geo', -'date_millis', -Date) |> 
-    pivot_longer(cols=c(1:12),
+for(i in seq_len(nrow(files.alan))){
+  data.file <- read.csv(files.alan$filepath[i], check.names = FALSE) |>
+    pivot_longer(cols=matches("^\\d{4}-?\\d{2}-?\\d{2}_avg_rad$"),
                  names_to="alanimagedate",
                  values_to="alan") |> 
     dplyr::filter(!is.na(alan)) |> 
-    mutate(alanimagedate = ymd(str_sub(alanimagedate, 2, 9)),
+    mutate(alanimagedate = ymd(str_extract(alanimagedate, "^\\d{4}-?\\d{2}-?\\d{2}")),
            date = ymd(str_sub(timestamp, 1, 10)),
            alandatediff = as.numeric(abs(date - alanimagedate))) |> 
     group_by(ptIDn) |> 
@@ -233,24 +230,21 @@ for(i in 1:nrow(files.alan)){
     dplyr::filter(alandatediff == alanmindiff) |>
     sample_n(1) |> 
     ungroup() |> 
-    unique()
+    dplyr::select(ptIDn, timestamp, alan, alandatediff) |>
+    mutate(timestamp = ymd_hms(timestamp, truncated = 3))
   
   data.alan <- rbind(data.alan, data.file)
   
 }
 
 #28. Put all data sources together----
-data.join <- data.evi |> 
-  mutate(timestamp = ymd_hms(timestamp)) |> 
-  full_join(data.dw |>
-              mutate(timestamp = ymd_hms(timestamp))) |>
-  full_join(data.alan |> 
-              mutate(timestamp = ymd_hms(timestamp)) |> 
-              dplyr::select(-date)) |> 
-  full_join(trackingdata |> 
-               mutate(timestamp = ymd_hms(timestamp)) |> 
-              dplyr::select(ptIDn, X, Y)) |> 
-  unique()
+# The exported ID stays with its point even when Drive changes the row order.
+point.key <- c("ptIDn", "timestamp")
+data.join <- trackingdata |>
+  mutate(timestamp = ymd_hms(timestamp)) |>
+  left_join(data.evi, by = point.key, relationship = "one-to-one", unmatched = "error") |>
+  left_join(data.dw, by = point.key, relationship = "one-to-one", unmatched = "error") |>
+  left_join(data.alan, by = point.key, relationship = "one-to-one", unmatched = "error")
 
 #29. Read roost metadata from the available-point step----
 roost.metadata <- readRDS("Interim/CONIMCP_RoostMetadata.rds")
