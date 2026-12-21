@@ -19,3 +19,26 @@ initialize_earth_engine <- function(..., asset_home = Sys.getenv("GEE_ASSET_HOME
   on.exit(assignInNamespace("ee_check_root_folder", root_check, ns = "rgee"), add = TRUE)
   rgee::ee_Initialize(...)
 }
+
+earth_engine_evi <- function(year) {
+  rgee::ee$ImageCollection("LANDSAT/COMPOSITES/C02/T1_L2_8DAY_EVI")$
+    filterDate(paste0(year, "-01-01"), paste0(year + 1L, "-01-01"))$
+    select("EVI")
+}
+
+extract_earth_engine_points <- function(image, points, scale, bands) {
+  # Call the image method directly. rgee::ee_extract passes an unsupported
+  # named image argument to the current Earth Engine Python API.
+  reducer <- rgee::ee$Reducer$mean()
+  if (length(bands) == 1L) reducer <- reducer$setOutputs(as.list(bands))
+  result <- image$reduceRegions(collection = points, reducer = reducer, scale = scale)$getInfo()
+  properties <- lapply(result$features, "[[", "properties")
+  values <- data.frame(ptIDn = vapply(properties, "[[", character(1), "ptIDn"))
+  for (band in bands) {
+    values[[band]] <- vapply(properties, function(feature) {
+      value <- feature[[band]]
+      if (is.null(value)) NA_real_ else as.numeric(value)
+    }, numeric(1))
+  }
+  values
+}

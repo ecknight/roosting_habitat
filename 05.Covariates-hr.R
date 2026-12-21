@@ -99,10 +99,7 @@ for(i in 1:length(years)){
     data.buff <- data$map(buffer_points)
 
     #11. Load EVI image collection----
-    start<-paste0(year.i, "-01-01")
-    end<-paste0(year.i+1,"-01-01")
-    imagecoll<-ee$ImageCollection('LANDSAT/LC08/C01/T1_8DAY_EVI')$filterDate(start,end)
-    image  <- imagecoll$select('EVI')$toBands()
+    image <- earth_engine_evi(year.i)$toBands()
 
     #12. Extract buffer mean EVI values----
     image.evi <- image$reduceRegions(collection=data.buff,
@@ -111,7 +108,7 @@ for(i in 1:length(years)){
 
     #13. Export EVI task to google drive----
     task_vector <- ee_table_to_drive(collection=image.evi,
-                                    description=paste0("EVI_hr_",year.i,"-",j),
+                                    description=paste0("EVIc2_hr_",year.i,"-",j),
                                     folder="MCP3",
                                     timePref=FALSE)
     task_vector$start()
@@ -182,7 +179,7 @@ files <- data.frame(file = list.files("Interim/GEE/")) |>
   mutate(filepath = paste0("Interim/GEE/", file))
 
 files.evi <- files |> 
-  dplyr::filter(image=="EVI", 
+  dplyr::filter(image=="EVIc2",
                 scale=="hr") 
 
 files.alan <- files |> 
@@ -192,6 +189,10 @@ files.alan <- files |>
 files.dw <- files |>
   dplyr::filter(image=="DW",
                 scale=="hr")
+
+if (any(c(nrow(files.evi), nrow(files.alan), nrow(files.dw)) == 0L)) {
+  stop("Download the EVIc2, ALAN, and DW landscape exports to Interim/GEE before importing.")
+}
 
 #25. Read Dynamic World values----
 data.dw <- readr::read_csv(files.dw$filepath, show_col_types = FALSE) |>
@@ -204,13 +205,13 @@ data.dw <- readr::read_csv(files.dw$filepath, show_col_types = FALSE) |>
 #26. Import EVI data, pivot, remove nas, and filter to closest temporal match, randomly pick one if two closest dates----
 data.evi <- data.frame()
 for(i in 1:nrow(files.evi)){
-  data.file <- read.csv(files.evi$filepath[i]) |> 
-    dplyr::select(-'system.index', -'.geo', -'date_millis', -Date) |> 
-    pivot_longer(cols=c(1:46),
+  data.file <- read.csv(files.evi$filepath[i], check.names = FALSE) |>
+    dplyr::select(-'system:index', -'.geo', -'date_millis', -Date) |>
+    pivot_longer(cols=matches("^\\d{4}-?\\d{2}-?\\d{2}_EVI$"),
                  names_to="eviimagedate",
                  values_to="evi") |> 
     dplyr::filter(!is.na(evi)) |> 
-    mutate(eviimagedate = ymd(str_sub(eviimagedate, 2, 9)),
+    mutate(eviimagedate = ymd(str_extract(eviimagedate, "^\\d{4}-?\\d{2}-?\\d{2}")),
            date = ymd(str_sub(timestamp, 1, 10)),
            evidatediff = as.numeric(abs(date - eviimagedate))) |> 
     group_by(ptIDn) |> 

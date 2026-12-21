@@ -20,13 +20,6 @@ library(rgee) # connect to GEE
 initialize_earth_engine()
 ee_check()
 
-#2. Write functions----
-#2a. Function to add property with time in milliseconds
-add_date<-function(feature) {
-  date <- ee$Date(ee$String(feature$get("Date")))$millis()
-  feature$set(list(date_millis=date))
-}
-
 #3. Import data----
 trackingdata <- read.csv("Interim/CONIMCP_Local.csv", header = T) |> 
   rename(timestamp=DateTime) |> 
@@ -63,6 +56,25 @@ for(i in 1:length(years)){
   
   loops <- max(data.i$n)
   data.year <- list()
+
+  # Reuse the year's raster stacks for all point batches.
+  start <- paste0(year.i, "-01-01")
+  end <- paste0(year.i + 1L, "-01-01")
+  evi.image <- earth_engine_evi(year.i)$toBands()
+  alan.image <- ee$ImageCollection("NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG")$
+    filterDate(start, end)$select("avg_rad")$toBands()
+  evi.bands <- unlist(evi.image$bandNames()$getInfo(), use.names = FALSE)
+  alan.bands <- unlist(alan.image$bandNames()$getInfo(), use.names = FALSE)
+  if (!length(evi.bands) || !length(alan.bands)) {
+    stop("Missing EVI or ALAN images for ", year.i)
+  }
+
+  dw.start <- if (year.i %in% 2015:2017) "2015-06-23" else paste0(year.i - 2L, "-01-01")
+  dw.end <- paste0(year.i + 2L, "-12-31")
+  dw.bands <- c("trees", "crops", "water")
+  dw.image <- ee$ImageCollection("GOOGLE/DYNAMICWORLD/V1")$
+    filterDate(dw.start, dw.end)$select(as.list(dw.bands))$mean()
+
   for(j in 1:loops){
     
     start_time <- Sys.time()
@@ -71,36 +83,24 @@ for(i in 1:length(years)){
       dplyr::filter(n==j)
     
     #8. Create sf object----
-    datasf <- st_as_sf(data.j, coords = c('X','Y'), crs = 3857) |> 
+    datasf <- data.j |>
+      dplyr::select(ptIDn, X, Y) |>
+      st_as_sf(coords = c("X", "Y"), crs = 3857) |>
       st_transform(crs=4326)
-    
-    #9. Send data to GEE----
-    data <- sf_as_ee(datasf)
-    
-    #10. Transform day into milliseconds----
-    data <-data$map(add_date)
-    
-    #11. Load EVI image collection----
-    start<-paste0(year.i, "-01-01")
-    end<-paste0(year.i,"-12-31")
-    evicoll<-ee$ImageCollection('LANDSAT/LC08/C01/T1_8DAY_EVI')$filterDate(start,end)
+    points <- sf_as_ee(datasf)
     
     #12. Extract EVI point values----
-    data.evi <- ee_extract(
-      x = evicoll,
-      y = datasf,
-      scale = 30,
-      sf = FALSE
-    )
+    data.evi <- extract_earth_engine_points(evi.image, points, 30, evi.bands)
     
     #13. Pivot, remove nas, and filter to closest temporal match, randomly pick one if two closest dates----
     set.seed(1234)
     data.evi.p <- data.evi |> 
-      pivot_longer(cols=c(10:ncol(data.evi)),
+      left_join(dplyr::select(data.j, ptIDn, timestamp), by = "ptIDn") |>
+      pivot_longer(cols=all_of(evi.bands),
                    names_to="eviimagedate",
                    values_to="EVI") |> 
       dplyr::filter(!is.na(EVI)) |> 
-      mutate(eviimagedate = ymd(str_sub(eviimagedate, 2, 9)),
+      mutate(eviimagedate = ymd(str_extract(eviimagedate, "^\\d{4}-?\\d{2}-?\\d{2}")),
              timestamp = ymd(str_sub(timestamp, 1, 10)),
              evidatediff = as.numeric(abs(timestamp - eviimagedate))) |> 
       group_by(ptIDn) |> 
@@ -108,31 +108,21 @@ for(i in 1:length(years)){
       dplyr::filter(evidatediff == evimindiff) |>
       sample_n(1) |> 
       ungroup() |> 
-      mutate(year = year.i) |> 
       dplyr::select(-timestamp) |> 
-      right_join(data.j)
-    
-    #14. Load ALAN image collection----
-    start<-paste0(year.i, "-01-01")
-    end<-paste0(year.i,"-12-31")
-    alancoll<-ee$ImageCollection('NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG')$filterDate(start,end)$select("avg_rad")
+      dplyr::select(-evimindiff)
     
     #15. Extract ALAN point values----
-    data.alan <- ee_extract(
-      x = alancoll,
-      y = datasf,
-      scale = 500,
-      sf = FALSE
-    )
+    data.alan <- extract_earth_engine_points(alan.image, points, 500, alan.bands)
     
     #16. Pivot, remove nas, and filter to closest temporal match, randomly pick one if two closest dates----
     set.seed(1234)
     data.alan.p <- data.alan |> 
-      pivot_longer(cols=c(10:ncol(data.alan)),
+      left_join(dplyr::select(data.j, ptIDn, timestamp), by = "ptIDn") |>
+      pivot_longer(cols=all_of(alan.bands),
                    names_to="alanimagedate",
                    values_to="ALAN") |> 
       dplyr::filter(!is.na(ALAN)) |> 
-      mutate(alanimagedate = ymd(str_sub(alanimagedate, 2, 9)),
+      mutate(alanimagedate = ymd(str_extract(alanimagedate, "^\\d{4}-?\\d{2}-?\\d{2}")),
              timestamp = ymd(str_sub(timestamp, 1, 10)),
              alandatediff = as.numeric(abs(timestamp - alanimagedate))) |> 
       group_by(ptIDn) |> 
@@ -140,57 +130,24 @@ for(i in 1:length(years)){
       dplyr::filter(alandatediff == alanmindiff) |>
       sample_n(1) |> 
       ungroup() |> 
-      mutate(year = year.i) |> 
       dplyr::select(-timestamp) |> 
-      right_join(data.j)
-    
-    #19. Load Dynamic World images----
-    if(year.i %in% c(2015:2017)){
-      start<-paste0("2015-06-23")
-    }
-    else {start<-paste0(year.i-2,"-01-01")}
-    end<-paste0(year.i+2,"-12-31")
-    lc <- ee$ImageCollection('GOOGLE/DYNAMICWORLD/V1')$filterDate(start,end)
-    
-    #20. Select bands of interest----
-    crop <- lc$select("crops")$mean()
-    water <- lc$select("water")$mean()
-    tree <- lc$select("trees")$mean()
+      dplyr::select(-alanmindiff)
     
     #21. Extract dynamic world point values----
-    data.tree.dw <- ee_extract(
-      x = tree,
-      y = datasf,
-      scale = 10,
-      sf = FALSE
-    )
-    
-    data.crop.dw <- ee_extract(
-      x = crop,
-      y = datasf,
-      scale = 10,
-      sf = FALSE
-    )
-    
-    data.water.dw <- ee_extract(
-      x = water,
-      y = datasf,
-      scale = 10,
-      sf = FALSE
-    )
+    data.dw <- extract_earth_engine_points(dw.image, points, 10, dw.bands)
 
     #22. Put all data sources together----
-    data.cov <- full_join(data.evi.p, data.alan.p) |>
-      full_join(data.tree.dw) |>
-      full_join(data.crop.dw) |>
-      full_join(data.water.dw)
+    data.cov <- data.j |>
+      left_join(data.evi.p, by = "ptIDn", relationship = "one-to-one") |>
+      left_join(data.alan.p, by = "ptIDn", relationship = "one-to-one") |>
+      left_join(data.dw, by = "ptIDn", relationship = "one-to-one")
 
     #23. Save to list----
     data.year[[j]] <- data.cov
     
-    end_time <- Sys.time()
-    
-    print(paste0("Finished loop ", j, " of ", loops, " for year ", year.i, " in ", end_time - start_time, " minutes"))
+    elapsed.minutes <- as.numeric(difftime(Sys.time(), start_time, units = "mins"))
+    message("Finished loop ", j, " of ", loops, " for year ", year.i,
+            " in ", round(elapsed.minutes, 2), " minutes")
     
   }
   
