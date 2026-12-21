@@ -12,7 +12,8 @@ library(data.table) # list handling
 library(lubridate) # date manipulation
 
 # Declare Python dependencies before rgee initializes reticulate.
-reticulate::py_require(c("earthengine-api", "numpy"))
+source("R/earth_engine.R")
+require_earth_engine_python()
 library(rgee) # connect to GEE
 
 #1. Initialize rgee----
