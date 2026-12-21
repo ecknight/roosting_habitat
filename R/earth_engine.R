@@ -42,3 +42,21 @@ extract_earth_engine_points <- function(image, points, scale, bands) {
   }
   values
 }
+
+date_earth_engine_points <- function(points) {
+  if (!nrow(points)) stop("The available-point file is empty.")
+  used <- points[points$Type == "Used", c("ptID", "DateTime")]
+  # A midnight fix may be written as a calendar date without a clock time.
+  used$timestamp <- lubridate::ymd_hms(used$DateTime, truncated = 3, quiet = TRUE)
+  if (anyNA(used$timestamp) || anyDuplicated(used$ptID) || anyNA(points$ptID) ||
+      !all(points$ptID %in% used$ptID)) {
+    stop("Each choice set needs one used point with a valid timestamp.")
+  }
+  points |>
+    dplyr::select(-DateTime) |>
+    dplyr::left_join(dplyr::select(used, ptID, timestamp), by = "ptID",
+                     relationship = "many-to-one") |>
+    dplyr::mutate(year = lubridate::year(timestamp),
+                  timestamp = format(timestamp, "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+                  Date = sub(" ", "T", timestamp, fixed = TRUE))
+}

@@ -47,30 +47,19 @@ trackingdata <- raw |>
   st_coordinates() |> 
   cbind(raw |> 
           dplyr::select(-X, -Y)) |> 
-  rename(timestamp=DateTime) |> 
+  date_earth_engine_points() |>
   arrange(ptID) |> 
-  fill(timestamp, .direction="down") |> 
   group_by(ptID) |> 
   mutate(ptIDn = paste0(ptID, "-", row_number())) |> 
   ungroup()
   
-#5. Wrangle data----
-trackingdata$Date <- as.POSIXct(trackingdata$timestamp, format = "%Y-%m-%d %H:%M:%S", tz="UTC") 
-trackingdata$Date <- as.factor(trackingdata$Date)
-trackingdata$year <- year(ymd_hms(trackingdata$timestamp))
-trackingdata$Date <- sub(" ", "T", trackingdata$Date) #Put in a format that can be read by javascript
-
 #Sample a few points for testing----
 #trackingdata <- trackingdata |> sample_n(1000)
 
 #6. Set up loop to go through each year----
 years <- unique(trackingdata$year)
 
-data.year <- list()
-data.out <- list()
-for(i in 1:length(years)){
-  
-  year.i <- years[i]
+for(year.i in years){
   
   data.i <- trackingdata |> 
     dplyr::filter(year==year.i) |> 
@@ -79,7 +68,7 @@ for(i in 1:length(years)){
   
   loops <- max(data.i$n)
   
-  for(j in 1:loops){
+  for(j in seq_len(loops)){
     
     start_time <- Sys.time()
     
