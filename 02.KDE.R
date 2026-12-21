@@ -137,6 +137,8 @@ m.area.clean <- m.area |>
 write.csv(m.area.clean, "Results/KDEArea.csv", row.names = FALSE)
 
 #10. Test for effects of things----
+m.area.clean <- read.csv("Results/KDEArea.csv")
+
 #10a. Stationary seasons----
 m.area.stat <- m.area.clean |> 
   dplyr::filter(Season %in% c("Breed", "Winter")) |> 
@@ -145,8 +147,11 @@ m.area.stat <- m.area.clean |>
   ungroup()
 
 #dredge global model
-lm.stat <- lm(est.km ~ Season*n + Sex*Season, data=m.area.stat, na.action="na.fail")
-dredge.stat <- data.frame(dredge(lm.stat, rank="AICc"))
+lm.stat <- lm(est.km ~ Season*n + Sex, data=m.area.stat, na.action="na.fail")
+dredge.stat <- data.frame(dredge(lm.stat, rank="AICc")) |> 
+  mutate(AICc = round(AICc, 2),
+         delta = round(delta, 2),
+         weight = round(weight, 2))
 dredge.stat
 
 #save for appendix
