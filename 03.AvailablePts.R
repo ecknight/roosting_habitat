@@ -67,7 +67,7 @@ dat.pt.sf <- dat.pt |>
 
 #save
 write.csv(dat.pt, "Interim/CONIMCP_Local.csv", row.names = FALSE)
-write_sf(dat.pt.sf, "Shapefiles/CONIMCP_Local.shp", append=FALSE)
+write_sf(dat.pt.sf, "Results/Shapefiles/CONIMCP_Local.shp", append=FALSE)
 
 #4. Home range level: Random points within HR size----
 #decide the radius
@@ -134,7 +134,7 @@ dat.hr.sf <- dat.hr |>
 
 #save
 write.csv(dat.hr, "Interim/CONIMCP_Landscape.csv", row.names = FALSE)
-write_sf(dat.hr.sf, "Shapefiles/CONIMCP_Landscape.shp", append=FALSE)
+write_sf(dat.hr.sf, "Results/Shapefiles/CONIMCP_Landscape.shp", append=FALSE)
 
 # Save roost metadata with the same choice-set IDs as both point files.
 roost.metadata <- dat.hab |>
