@@ -17,7 +17,7 @@ require_earth_engine_python()
 library(rgee) # connect to GEE
 
 #1. Initialize rgee----
-ee_Initialize()
+initialize_earth_engine()
 ee_check()
 
 #2. Settings---

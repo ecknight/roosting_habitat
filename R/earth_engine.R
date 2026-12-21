@@ -10,3 +10,12 @@ require_earth_engine_python <- function() {
   }
   invisible(NULL)
 }
+
+initialize_earth_engine <- function(..., asset_home = Sys.getenv("GEE_ASSET_HOME", "ecknight")) {
+  # rgee can receive an empty asset-root list for an existing legacy home.
+  # Use the configured home during initialization, then restore discovery.
+  root_check <- getFromNamespace("ee_check_root_folder", "rgee")
+  assignInNamespace("ee_check_root_folder", function() asset_home, ns = "rgee")
+  on.exit(assignInNamespace("ee_check_root_folder", root_check, ns = "rgee"), add = TRUE)
+  rgee::ee_Initialize(...)
+}
