@@ -18,6 +18,8 @@ source("R/landscape_exports.R")
 # Buffer radius in metres. Include it in the export names to identify matching inputs.
 rad <- 200
 export.scale <- paste0("hr", rad, "m")
+# Keep TRUE to finish the existing run. Set FALSE when you want to submit missing jobs.
+resume.only <- TRUE
 
 #4. Import data----
 points.file <- "Interim/CONIMCP_Landscape.csv"
@@ -52,26 +54,31 @@ for (k in which(local)) {
   validate_landscape_export(plan$filepath[k], batch.points)
 }
 pending <- plan[!local, ]
+message("Validated ", sum(local), " of ", nrow(plan), " local landscape exports.")
 
 if (nrow(pending)) {
   python <- landscape_python()
   googledrive::drive_auth(scopes = "https://www.googleapis.com/auth/drive.readonly")
-  listing <- landscape_drive_files(prefix, pending)
-  needs.drive <- pending[!pending$file %in% listing$name, ]
-  if (nrow(needs.drive)) {
-    states <- landscape_task_states(python, needs.drive)
-    reusable <- states %in% c("READY", "RUNNING", "COMPLETED", "CANCEL_REQUESTED")
-    submit <- needs.drive[!reusable, ]
-    if (nrow(submit)) {
-      batch.points <- trackingdata |>
-        semi_join(submit, by = c("year", "batch")) |>
-        select(year, batch, X, Y, ptIDn, timestamp)
-      message("Submitting ", nrow(submit), " landscape exports.")
-      submitted <- landscape_ee_call(python, "submit", list(
-        jobs = select(submit, year, batch, product, folder, description),
-        points = batch.points, radius = rad
-      ))
-      message("Submitted ", length(submitted), " landscape exports.")
+  if (resume.only) {
+    message("Resume-only mode. Checking and downloading existing exports.")
+  } else {
+    listing <- landscape_drive_files(prefix, pending)
+    needs.drive <- pending[!pending$file %in% listing$name, ]
+    if (nrow(needs.drive)) {
+      states <- landscape_task_states(python, needs.drive)
+      reusable <- states %in% c("READY", "RUNNING", "COMPLETED", "CANCEL_REQUESTED")
+      submit <- needs.drive[!reusable, ]
+      if (nrow(submit)) {
+        batch.points <- trackingdata |>
+          semi_join(submit, by = c("year", "batch")) |>
+          select(year, batch, X, Y, ptIDn, timestamp)
+        message("Submitting ", nrow(submit), " landscape exports.")
+        submitted <- landscape_ee_call(python, "submit", list(
+          jobs = select(submit, year, batch, product, folder, description),
+          points = batch.points, radius = rad
+        ))
+        message("Submitted ", length(submitted), " landscape exports.")
+      }
     }
   }
 

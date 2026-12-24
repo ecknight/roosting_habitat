@@ -45,8 +45,27 @@ landscape_task_states <- function(python, plan) {
   }, character(1)), plan$description)
 }
 
+retry_landscape_drive <- function(request) {
+  transient <- c("curl_error_couldnt_resolve_proxy", "curl_error_couldnt_resolve_host",
+                 "curl_error_couldnt_connect", "curl_error_partial_file",
+                 "curl_error_operation_timedout", "curl_error_got_nothing",
+                 "curl_error_send_error", "curl_error_recv_error",
+                 "curl_error_http2", "curl_error_http2_stream")
+  delays <- c(5, 10, 20, 40, 60)
+  for (delay in delays) {
+    result <- tryCatch(request(), error = identity)
+    if (!inherits(result, "error")) return(result)
+    if (!inherits(result, transient)) stop(result)
+    message("Temporary Google Drive connection error. Retrying in ", delay, " seconds.")
+    Sys.sleep(delay)
+  }
+  request()
+}
+
 landscape_drive_files <- function(prefix, plan) {
-  listing <- googledrive::drive_find(q = paste0("name contains '", prefix, "'"))
+  listing <- retry_landscape_drive(function() {
+    googledrive::drive_find(q = paste0("name contains '", prefix, "'"))
+  })
   listing <- listing[listing$name %in% plan$file, ]
   if (anyDuplicated(listing$name)) {
     duplicates <- unique(listing$name[duplicated(listing$name)])
@@ -71,15 +90,18 @@ validate_landscape_export <- function(path, batch.points) {
 download_landscape_export <- function(file, path, batch.points) {
   temporary <- tempfile("gee-download-", tmpdir = dirname(path), fileext = ".csv")
   on.exit(unlink(temporary), add = TRUE)
-  googledrive::drive_download(file, path = temporary)
+  retry_landscape_drive(function() {
+    googledrive::drive_download(file, path = temporary, overwrite = TRUE)
+  })
   validate_landscape_export(temporary, batch.points)
   if (!file.rename(temporary, path)) stop("Could not save the validated export to ", path)
 }
 
 wait_for_landscape_exports <- function(python, plan, points, prefix, poll.seconds = 30) {
   missing.polls <- integer(nrow(plan))
+  blocked <- rep(NA_character_, nrow(plan))
   repeat {
-    pending <- which(!file.exists(plan$filepath))
+    pending <- which(!file.exists(plan$filepath) & is.na(blocked))
     if (!length(pending)) break
 
     listing <- landscape_drive_files(prefix, plan[pending, ])
@@ -88,23 +110,23 @@ wait_for_landscape_exports <- function(python, plan, points, prefix, poll.second
       download_landscape_export(listing[listing$name == plan$file[k], ], plan$filepath[k], batch.points)
     }
 
-    pending <- which(!file.exists(plan$filepath))
+    pending <- which(!file.exists(plan$filepath) & is.na(blocked))
     if (!length(pending)) break
     states <- landscape_task_states(python, plan[pending, ])
-    failed <- states %in% c("FAILED", "CANCELLED", "CANCEL_REQUESTED")
-    if (any(failed)) {
-      stop("Earth Engine exports failed or were cancelled: ", paste(names(states)[failed], collapse = ", "),
-           ". See the Earth Engine Tasks tab for details.")
-    }
+    failed <- states %in% c("FAILED", "CANCELLED")
+    blocked[pending[failed]] <- states[failed]
     waiting.for.file <- is.na(states) | states == "COMPLETED"
     missing.polls[pending] <- ifelse(waiting.for.file, missing.polls[pending] + 1L, 0L)
-    if (any(missing.polls[pending] >= 20L)) {
-      stop("These exports did not appear in Drive after polling: ",
-           paste(plan$file[pending][missing.polls[pending] >= 20L], collapse = ", "),
-           ". Check that Drive is signed into the same account as Earth Engine.")
-    }
-    message(length(pending), " landscape exports pending. Checking again in ", poll.seconds, " seconds.")
+    blocked[pending[missing.polls[pending] >= 20L]] <- "missing from Drive"
+    waiting <- sum(is.na(blocked[pending]))
+    if (!waiting) break
+    message(waiting, " landscape exports pending. Checking again in ", poll.seconds, " seconds.")
     Sys.sleep(poll.seconds)
+  }
+  if (any(!is.na(blocked))) {
+    stop("Landscape exports still unavailable: ",
+         paste0(plan$description[!is.na(blocked)], " (", blocked[!is.na(blocked)], ")", collapse = ", "),
+         ". Review the Earth Engine Tasks tab and the signed-in Drive account.")
   }
   invisible(plan)
 }
