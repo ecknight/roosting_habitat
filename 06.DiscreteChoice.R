@@ -11,61 +11,61 @@ dat <- read_selection_data()
 inputs <- setNames(lapply(selection.scales, function(scale) selection_input(dat, scale)),
                    selection.scales)
 
-#3. Visualize covs----
+# #3. Visualize covs----
 
-#3a. EVI----
-ggplot(dat, aes(x=evi, fill=scale)) +
-  geom_histogram() + 
-  facet_wrap(~Season, scales="free")
+# #3a. EVI----
+# ggplot(dat, aes(x=evi, fill=scale)) +
+#   geom_histogram() + 
+#   facet_wrap(~Season, scales="free")
 
-ggplot(dat, aes(x=evi, y=used, colour=scale)) + 
-  geom_jitter(size=0.5) +
-  geom_smooth() +
-  facet_wrap(~Season, scales="free")
-#Use - consider polynomial
+# ggplot(dat, aes(x=evi, y=used, colour=scale)) + 
+#   geom_jitter(size=0.5) +
+#   geom_smooth() +
+#   facet_wrap(~Season, scales="free")
+# #Use - consider polynomial
 
-#3b. Probability treed----
-ggplot(dat, aes(x=tree, fill=scale)) +
-  geom_histogram() + 
-  facet_wrap(~Season, scales="free")
+# #3b. Probability treed----
+# ggplot(dat, aes(x=tree, fill=scale)) +
+#   geom_histogram() + 
+#   facet_wrap(~Season, scales="free")
 
-ggplot(dat, aes(x=tree, y=used, colour=scale)) + 
-  geom_jitter(size=0.5) +
-  geom_smooth() +
-  facet_wrap(~Season, scales="free")
-#use - no polynomial
+# ggplot(dat, aes(x=tree, y=used, colour=scale)) + 
+#   geom_jitter(size=0.5) +
+#   geom_smooth() +
+#   facet_wrap(~Season, scales="free")
+# #use - no polynomial
 
-#3c. ALAN -----
-ggplot(dat, aes(x=alan, fill=scale)) +
-  geom_histogram() + 
-  facet_wrap(~Season, scales="free")
+# #3c. ALAN -----
+# ggplot(dat, aes(x=alan, fill=scale)) +
+#   geom_histogram() + 
+#   facet_wrap(~Season, scales="free")
 
-ggplot(dat, aes(x=alan, y=used, colour=scale)) + 
-  geom_jitter(size=0.5) +
-  geom_smooth(method="lm") +
-  facet_wrap(~Season, scales="free")
-#use - consider polynomial
+# ggplot(dat, aes(x=alan, y=used, colour=scale)) + 
+#   geom_jitter(size=0.5) +
+#   geom_smooth(method="lm") +
+#   facet_wrap(~Season, scales="free")
+# #use - consider polynomial
 
-#3d. Crop probability ----
-ggplot(dat, aes(x=crop, fill=scale)) +
-  geom_histogram() + 
-  facet_wrap(~Season, scales="free")
+# #3d. Crop probability ----
+# ggplot(dat, aes(x=crop, fill=scale)) +
+#   geom_histogram() + 
+#   facet_wrap(~Season, scales="free")
 
-ggplot(dat, aes(x=crop, y=used, colour=scale)) + 
-  geom_jitter(size=0.5) +
-  geom_smooth() +
-  facet_wrap(~Season, scales="free")
-#use - no polynomial
+# ggplot(dat, aes(x=crop, y=used, colour=scale)) + 
+#   geom_jitter(size=0.5) +
+#   geom_smooth() +
+#   facet_wrap(~Season, scales="free")
+# #use - no polynomial
 
-#3e. Water probability -----
-ggplot(dat, aes(x=log(water), fill=scale)) +
-  geom_histogram() + 
-  facet_wrap(~Season, scales="free")
+# #3e. Water probability -----
+# ggplot(dat, aes(x=log(water), fill=scale)) +
+#   geom_histogram() + 
+#   facet_wrap(~Season, scales="free")
 
-ggplot(dat, aes(x=log(water), y=used, colour=scale)) + 
-  geom_jitter(size=0.5) +
-  geom_smooth() +
-  facet_wrap(~Season, scales="free")
+# ggplot(dat, aes(x=log(water), y=used, colour=scale)) + 
+#   geom_jitter(size=0.5) +
+#   geom_smooth() +
+#   facet_wrap(~Season, scales="free")
 
 # Test for covariance within each season and spatial scale.
 vif.out <- list()
@@ -87,6 +87,7 @@ dir.create("Results/Models", recursive = TRUE, showWarnings = FALSE)
 dir.create("Figures/Traceplots", recursive = TRUE, showWarnings = FALSE)
 set.seed(1)
 fits <- lapply(inputs, fit_selection)
+saveRDS(fits, "Results/Models/fits.rds")
 
 betas <- bind_rows(lapply(selection.scales, function(scale) selection_draws(fits[[scale]], scale)))
 beta.summary <- betas |>
